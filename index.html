@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>나만의 대한민국 여행 지도</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * { box-sizing: border-box; }
+        body, html { margin: 0; padding: 0; height: 100%; font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; background: #f8f9fa; }
+        
+        .header { background-color: #2196F3; color: white; padding: 10px 20px; display: flex; flex-wrap: wrap; gap: 8px 15px; justify-content: space-between; align-items: center; box-shadow: 0 2px 6px rgba(0,0,0,0.2); position: relative; z-index: 1000; }
+        .header h1 { margin: 0; font-size: 19px; font-weight: bold; }
+        
+        .header-left { display: flex; align-items: center; gap: 15px; }
+        .search-box { display: flex; gap: 5px; }
+        .search-box input { padding: 8px 12px; font-size: 13px; border: 1px solid #ccc; border-radius: 4px; outline: none; width: 180px; }
+        .search-box button { padding: 8px 12px; background: #4CAF50; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 13px; }
+        .search-box button:hover { background: #45a049; }
+        
+        .btn-group { display: flex; flex-wrap: wrap; gap: 8px; }
+        .btn { padding: 8px 14px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; transition: background 0.2s; }
+        .btn-area-print { background: #E91E63; color: white; }
+        .btn-area-print:hover { background: #C2185B; }
+        .btn-print { background: #9C27B0; color: white; }
+        .btn-print:hover { background: #7B1FA2; }
+        .btn-reset { background: #ff5252; color: white; }
+        .btn-reset:hover { background: #ff1744; }
+        .btn-export { background: #00897B; color: white; }
+        .btn-export:hover { background: #00695C; }
+        .btn-import { background: #3949AB; color: white; }
+        .btn-import:hover { background: #283593; }
+
+        /* 버튼이 늘어 헤더가 두 줄이 되면 지도 높이도 따라 줄어야 한다 */
+        :root { --header-h: 55px; }
+        @media (max-width: 1100px) { :root { --header-h: 104px; } }
+        @media (max-width: 620px)  { :root { --header-h: 152px; } }
+        #map { height: calc(100vh - var(--header-h)); width: 100%; }
+
+        .custom-pin-icon { background: none; border: none; cursor: pointer; }
+        .custom-pin-icon svg { filter: drop-shadow(2px 3px 3px rgba(0,0,0,0.4)); transition: transform 0.2s; }
+        .custom-pin-icon svg:hover { transform: scale(1.2); }
+
+        /* 마커 호버 툴팁(미리보기) 스타일 */
+        .leaflet-tooltip.preview-tooltip {
+            background: white;
+            border: none;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.25);
+            border-radius: 10px;
+            padding: 12px;
+            width: 180px;
+            white-space: normal;
+        }
+        .tooltip-inner h4 { margin: 0 0 5px 0; font-size: 14px; color: #333; }
+        .tooltip-inner .date { font-size: 11px; color: #888; margin-bottom: 5px; display: block; }
+        .tooltip-inner p { margin: 0; font-size: 12px; color: #666; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+        .tooltip-inner img { width: 100%; height: 100px; object-fit: cover; border-radius: 6px; margin-top: 8px; }
+
+        .select-guide { display: none; position: absolute; top: 70px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.85); color: white; padding: 12px 24px; border-radius: 25px; z-index: 1500; font-size: 14px; font-weight: bold; pointer-events: none; box-shadow: 0 4px 12px rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); }
+
+        /* 모달 스타일 */
+        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 2000; justify-content: center; align-items: center; }
+        .modal-content { background: white; padding: 25px; border-radius: 12px; width: 350px; max-width: 90%; box-shadow: 0 5px 20px rgba(0,0,0,0.3); position: relative; }
+        .modal-content h2 { margin-top: 0; font-size: 19px; color: #333; margin-bottom: 15px; }
+        .modal-content label { font-size: 12px; color: #666; font-weight: bold; display: block; margin-top: 10px; margin-bottom: 4px; }
+        .modal-content input, .modal-content textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #ddd; border-radius: 5px; font-family: inherit; font-size: 13px; outline: none; }
+        .modal-content textarea { height: 80px; resize: vertical; }
+        .img-preview { width: 100%; height: 160px; object-fit: cover; border-radius: 6px; margin-top: 10px; display: none; background: #f0f0f0; }
+
+        .modal-buttons { display: flex; justify-content: space-between; margin-top: 20px; gap: 8px; }
+        .modal-buttons button { flex: 1; padding: 10px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; font-size: 13px; }
+        .btn-save { background: #2196F3; color: white; }
+        .btn-delete { background: #ff5252; color: white; }
+        .btn-close { background: #aaa; color: white; }
+
+        /* 인쇄 미리보기 모달 */
+        .preview-modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 3000; justify-content: center; align-items: center; padding: 20px; }
+        .preview-modal-card { background: white; border-radius: 12px; padding: 20px; width: 850px; max-width: 95%; max-height: 90vh; display: flex; flex-direction: column; gap: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        .preview-modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #eee; padding-bottom: 12px; }
+        .preview-modal-header h3 { margin: 0; font-size: 18px; color: #222; }
+        .preview-orientation-btns { display: flex; gap: 6px; }
+        .preview-orientation-btns button { padding: 6px 12px; border: 1px solid #ccc; background: #f8f9fa; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; }
+        .preview-orientation-btns button.active { background: #2196F3; color: white; border-color: #2196F3; }
+        
+        .preview-map-wrapper { flex: 1; width: 100%; height: 450px; border: 2px dashed #2196F3; border-radius: 8px; overflow: hidden; position: relative; background: #eef2f5; }
+        #previewMap { width: 100%; height: 100%; }
+
+        .preview-modal-footer { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #eee; padding-top: 12px; }
+        .preview-info { font-size: 13px; color: #666; }
+        .preview-actions { display: flex; gap: 8px; }
+        .btn-do-print { background: #2196F3; color: white; padding: 9px 20px; border: none; border-radius: 5px; font-weight: bold; cursor: pointer; font-size: 14px; }
+        .btn-cancel-preview { background: #777; color: white; padding: 9px 16px; border: none; border-radius: 5px; font-weight: bold; cursor: pointer; font-size: 14px; }
+
+        /* 실제 인쇄용 전용 컨테이너 */
+        #printSection { display: none; }
+
+        @media print {
+            body * { visibility: hidden !important; }
+            #printSection, #printSection * { visibility: visible !important; }
+            #printSection {
+                display: block !important;
+                position: fixed !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 100vw !important;
+                height: 100vh !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: white !important;
+                z-index: 9999999 !important;
+            }
+            #printMap {
+                width: 100% !important;
+                height: 100% !important;
+            }
+            @page {
+                size: auto;
+                margin: 0mm;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="header-left">
+            <h1>🗺️ 나의 한반도 발자취</h1>
+        </div>
+        
+        <div class="search-box">
+            <input type="text" id="searchInput" placeholder="지역명 입력 (예: 강릉, 제주)" onkeypress="if(event.keyCode==13) searchLocation()">
+            <button onclick="searchLocation()">검색</button>
+        </div>
+
+        <div class="btn-group">
+            <button class="btn btn-area-print" onclick="enableAreaSelection()">✂️ 영역 선택 인쇄</button>
+            <button class="btn btn-print" onclick="openFullPrintPreview()">🖨️ 전체 인쇄</button>
+            <button class="btn btn-export" onclick="exportRecords()">⬇️ 내보내기</button>
+            <label class="btn btn-import">⬆️ 가져오기<input type="file" accept="application/json,.json" onchange="importRecords(this)" hidden></label>
+            <button class="btn btn-reset" onclick="clearMap()">초기화</button>
+        </div>
+    </div>
+    
+    <div class="select-guide" id="selectGuide">🖱️ 지도 위에서 원하는 영역을 드래그하여 사각형으로 그려주세요!</div>
+    <div id="map"></div>
+
+    <!-- 인쇄 미리보기 모달 -->
+    <div class="preview-modal-overlay" id="previewModalOverlay">
+        <div class="preview-modal-card">
+            <div class="preview-modal-header">
+                <h3>🖨️ 인쇄 영역 미리보기</h3>
+                <div class="preview-orientation-btns">
+                    <button id="btnOrientLandscape" class="active" onclick="setPreviewAspect('landscape')">📜 가로 방향</button>
+                    <button id="btnOrientPortrait" onclick="setPreviewAspect('portrait')">📄 세로 방향</button>
+                </div>
+            </div>
+            
+            <div class="preview-map-wrapper" id="previewMapWrapper">
+                <div id="previewMap"></div>
+            </div>
+
+            <div class="preview-modal-footer">
+                <span class="preview-info">💡 아래 보이는 영역이 종이에 그대로 출력됩니다.</span>
+                <div class="preview-actions">
+                    <button class="btn-do-print" onclick="executePrint()">🖨️ 이대로 인쇄하기</button>
+                    <button class="btn-cancel-preview" onclick="closePreviewModal()">취소</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 핀 상세정보 모달 -->
+    <div class="modal-overlay" id="modalOverlay">
+        <div class="modal-content">
+            <h2 id="modalTitle">📍 여행 상세 기록</h2>
+            
+            <label>제목/장소명</label>
+            <input type="text" id="inputTitle" placeholder="예: 속초 해수욕장">
+
+            <label>방문 날짜</label>
+            <input type="date" id="inputDate">
+
+            <label>상세 메모 (추억/맛집 등)</label>
+            <textarea id="inputMemo" placeholder="어떤 추억이 있나요? 자유롭게 적어보세요."></textarea>
+
+            <label>사진 첨부 (선택)</label>
+            <input type="file" id="inputImage" accept="image/*" onchange="previewAndCompressImage(this)">
+            <img id="imgPreview" class="img-preview" alt="사진 미리보기">
+
+            <div class="modal-buttons">
+                <button class="btn-save" onclick="saveMarkerDetail()">저장</button>
+                <button class="btn-delete" id="btnDelete" onclick="deleteCurrentMarker()">삭제</button>
+                <button class="btn-close" onclick="closeModal()">닫기</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden Print Target -->
+    <div id="printSection">
+        <div id="printMap"></div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // 저장 키와 스키마 버전은 loadEntries() 가 호출되기 전에 값이 있어야 한다.
+        // var 는 선언만 끌어올려지고 대입은 제자리에 남으므로 반드시 최상단에 둔다.
+        var SCHEMA_VERSION = 2;
+        var STORAGE_KEY = 'myTravelMapDetail';
+
+        var pinColors = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#00C7BE', '#30B0C7', '#5856D6', '#AF52DE'];
+        var currentLat, currentLng, currentMarkerId = null;
+        var currentImageData = "";
+        
+        var isSelectingArea = false;
+        var isMouseDown = false;
+        var startLatLng = null;
+        var selectionBox = null;
+        var selectedBounds = null;
+
+        var previewMap = null;
+        var printMap = null;
+        var previewMarkers = [];
+        var printMarkers = [];
+
+        // 배경 지도 타일 — 기본은 구글, 전환기로 다른 지도 선택 가능.
+        // 구글 타일이 차단되면 지도가 비므로 OSM / VWorld 로 바로 바꿔 쓸 수 있게 해 둔다.
+        var BASE_LAYERS = [
+            {
+                name: '구글 지도',
+                url: 'https://mt1.google.com/vt/lyrs=m&hl=ko&x={x}&y={y}&z={z}',
+                attribution: 'Map data &copy; Google',
+                maxZoom: 18
+            },
+            {
+                name: 'OpenStreetMap',
+                url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+                maxZoom: 19
+            },
+            {
+                name: 'VWorld (국토지리정보원)',
+                url: 'https://xdworld.vworld.kr/2d/Base/service/{z}/{x}/{y}.png',
+                attribution: '&copy; <a href="https://www.vworld.kr">VWorld</a> 국토지리정보원',
+                maxZoom: 18
+            }
+        ];
+
+        // 선택한 지도는 기억해 둔다 (메인/미리보기/인쇄가 같은 지도를 쓰도록)
+        var currentBaseName = localStorage.getItem('myTravelMapBase') || BASE_LAYERS[0].name;
+
+        function getBaseSpec(name) {
+            for (var i = 0; i < BASE_LAYERS.length; i++) {
+                if (BASE_LAYERS[i].name === name) return BASE_LAYERS[i];
+            }
+            return BASE_LAYERS[0];
+        }
+
+        function addBaseTiles(targetMap, opts) {
+            opts = opts || {};
+            var spec = getBaseSpec(currentBaseName);
+            var layerOpts = { maxZoom: spec.maxZoom };
+            if (opts.attribution !== false) layerOpts.attribution = spec.attribution;
+            return L.tileLayer(spec.url, layerOpts).addTo(targetMap);
+        }
+
+        // 메인 지도에만 전환기를 단다. 전환하면 미리보기/인쇄 지도도 같은 지도로 다시 그린다.
+        function addBaseSwitcher(targetMap) {
+            var layers = {};
+            BASE_LAYERS.forEach(function(spec) {
+                var layer = L.tileLayer(spec.url, { maxZoom: spec.maxZoom, attribution: spec.attribution });
+                layers[spec.name] = layer;
+                if (spec.name === currentBaseName) layer.addTo(targetMap);
+            });
+
+            L.control.layers(layers, null, { position: 'topright' }).addTo(targetMap);
+
+            targetMap.on('baselayerchange', function(e) {
+                currentBaseName = e.name;
+                localStorage.setItem('myTravelMapBase', currentBaseName);
+                // 미리보기/인쇄 지도는 다음에 열 때 새 타일로 만들어지도록 버린다.
+                resetSecondaryMaps();
+            });
+        }
+
+        function resetSecondaryMaps() {
+            if (previewMap) { previewMap.remove(); previewMap = null; previewMarkers = []; }
+            if (printMap) { printMap.remove(); printMap = null; printMarkers = []; }
+        }
+
+        function createCustomIcon(color) {
+            color = safeColor(color);
+            var svgHtml = `
+                <svg width="35" height="50" viewBox="0 0 24 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M12 0C5.37 0 0 5.37 0 12C0 21 12 36 12 36C12 36 24 21 24 12C24 5.37 18.63 0 12 0Z" fill="${color}"/>
+                    <circle cx="12" cy="11" r="5" fill="white"/>
+                </svg>
+            `;
+            return L.divIcon({
+                className: 'custom-pin-icon',
+                html: svgHtml,
+                iconSize: [35, 50],
+                iconAnchor: [17.5, 50],
+                popupAnchor: [0, -45]
+            });
+        }
+
+        // 메인 지도 초기화
+        var map = L.map('map').setView([36.3, 127.8], 7);
+        
+        addBaseSwitcher(map);
+
+        var savedMarkers = loadEntries();
+        var markerObjects = [];
+
+        renderAllMarkers();
+
+        // ── 저장 계층 ────────────────────────────────────────────────
+        // 기록은 봉투(schema/exportedAt/entries)로 감싸 저장한다.
+        // 구버전(평면 배열)은 읽는 시점에 id를 채워 스키마 2로 올린다.
+        function makeId() {
+            // 시간 접두 + 난수 — 생성 순서가 보이고 충돌이 사실상 없다
+            return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        }
+
+        // 어떤 형태로 들어오든(배열이든 봉투든) 검증된 기록 배열로 만든다.
+        function normalizeEntries(parsed) {
+            var list = Array.isArray(parsed) ? parsed
+                     : (parsed && Array.isArray(parsed.entries) ? parsed.entries : []);
+
+            return list.filter(function (e) {
+                return e && isFinite(e.lat) && isFinite(e.lng)
+                    && Math.abs(e.lat) <= 90 && Math.abs(e.lng) <= 180;
+            }).map(function (e) {
+                var now = new Date().toISOString();
+                return {
+                    id:        typeof e.id === 'string' && e.id ? e.id : makeId(),
+                    lat:       Number(e.lat),
+                    lng:       Number(e.lng),
+                    title:     typeof e.title === 'string' ? e.title : '',
+                    date:      typeof e.date === 'string' ? e.date : '',
+                    memo:      typeof e.memo === 'string' ? e.memo : '',
+                    image:     safeImageSrc(e.image),
+                    color:     safeColor(e.color),
+                    createdAt: e.createdAt || now,
+                    updatedAt: e.updatedAt || e.createdAt || now
+                };
+            });
+        }
+
+        function loadEntries() {
+            var raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return [];
+            try {
+                return normalizeEntries(JSON.parse(raw));
+            } catch (error) {
+                console.error('저장된 기록을 읽지 못했습니다.', error);
+                return [];
+            }
+        }
+
+        function buildEnvelope(entries) {
+            return {
+                schema: SCHEMA_VERSION,
+                app: '나의 한반도 발자취',
+                exportedAt: new Date().toISOString(),
+                count: entries.length,
+                entries: entries
+            };
+        }
+
+        // 저장 실패(용량 초과)는 호출한 쪽이 알아야 하므로 false 를 돌려준다.
+        function persistEntries() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(buildEnvelope(savedMarkers)));
+                return true;
+            } catch (error) {
+                console.error(error);
+                alert('저장 공간이 부족합니다.\n사진 용량이 크거나 기록이 많을 수 있습니다.\n\n내보내기로 백업한 뒤 오래된 기록을 정리해 주세요.');
+                return false;
+            }
+        }
+
+        function findEntry(id) {
+            for (var i = 0; i < savedMarkers.length; i++) {
+                if (savedMarkers[i].id === id) return savedMarkers[i];
+            }
+            return null;
+        }
+
+        // ── 내보내기 / 가져오기 ──────────────────────────────────────
+        function exportRecords() {
+            if (!savedMarkers.length) {
+                alert('내보낼 기록이 없습니다.');
+                return false;
+            }
+
+            var json = JSON.stringify(buildEnvelope(savedMarkers), null, 2);
+            var url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+            var link = document.createElement('a');
+            link.href = url;
+            link.download = '발자취-' + new Date().toISOString().slice(0, 10) + '.json';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+            return true;
+        }
+
+        function importRecords(input) {
+            var file = input.files && input.files[0];
+            if (!file) return;
+
+            var reader = new FileReader();
+            reader.onload = function (e) {
+                var parsed;
+                try {
+                    parsed = JSON.parse(e.target.result);
+                } catch (error) {
+                    alert('읽을 수 없는 파일입니다.\n내보내기로 만든 JSON 파일인지 확인해 주세요.');
+                    input.value = '';
+                    return;
+                }
+
+                var incoming = normalizeEntries(parsed);
+                if (!incoming.length) {
+                    alert('파일에서 여행 기록을 찾지 못했습니다.');
+                    input.value = '';
+                    return;
+                }
+
+                var message = '기록 ' + incoming.length + '건을 가져옵니다.';
+                if (savedMarkers.length) {
+                    message += '\n지금 있는 ' + savedMarkers.length + '건은 사라집니다.';
+                }
+                message += '\n\n계속할까요?';
+                if (!confirm(message)) {
+                    input.value = '';
+                    return;
+                }
+
+                var backup = savedMarkers;
+                savedMarkers = incoming;
+                if (!persistEntries()) {
+                    savedMarkers = backup;   // 저장 실패 시 되돌린다
+                    input.value = '';
+                    return;
+                }
+
+                renderAllMarkers();
+                fitToMarkers();
+                input.value = '';
+                alert('기록 ' + incoming.length + '건을 가져왔습니다.');
+            };
+            reader.readAsText(file);
+        }
+
+        function fitToMarkers() {
+            if (!savedMarkers.length) return;
+            var bounds = L.latLngBounds(savedMarkers.map(function (e) { return [e.lat, e.lng]; }));
+            map.fitBounds(bounds, { padding: [50, 50], maxZoom: 13 });
+        }
+
+        // 저장된 값은 사용자가 입력한 문자열이므로 textContent 로만 넣는다.
+        function buildTooltipElement(data) {
+            var box = document.createElement('div');
+            box.className = 'tooltip-inner';
+
+            var h4 = document.createElement('h4');
+            h4.textContent = data.title || '제목 없음';
+            box.appendChild(h4);
+
+            if (data.date) {
+                var span = document.createElement('span');
+                span.className = 'date';
+                span.textContent = data.date;
+                box.appendChild(span);
+            }
+
+            if (data.memo) {
+                var p = document.createElement('p');
+                p.textContent = data.memo;
+                box.appendChild(p);
+            }
+
+            var src = safeImageSrc(data.image);
+            if (src) {
+                var img = document.createElement('img');
+                img.src = src;
+                box.appendChild(img);
+            }
+
+            return box;
+        }
+
+        // 사진은 previewAndCompressImage 가 만든 data URL 만 허용한다.
+        function safeImageSrc(value) {
+            return (typeof value === 'string' && /^data:image\/(png|jpeg|gif|webp);base64,/.test(value)) ? value : '';
+        }
+
+        // 색상은 divIcon 의 HTML 로 들어가므로 헥사 코드만 허용한다.
+        function safeColor(value) {
+            return (typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value)) ? value : pinColors[0];
+        }
+
+        function renderAllMarkers() {
+            markerObjects.forEach(m => map.removeLayer(m));
+            markerObjects = [];
+
+            savedMarkers.forEach(function(data) {
+                var icon = createCustomIcon(data.color || pinColors[0]);
+                var marker = L.marker([data.lat, data.lng], { icon: icon }).addTo(map);
+                
+                // 마우스 호버 시 툴팁(미리보기) 설정
+                // 문자열 연결 대신 DOM 으로 조립한다 — 제목/메모에 태그가 섞여도 실행되지 않는다.
+                marker.bindTooltip(buildTooltipElement(data), {
+                    direction: 'top',
+                    offset: [0, -45],
+                    className: 'preview-tooltip',
+                    opacity: 1
+                });
+                
+                marker.on('click', function(e) {
+                    if (isSelectingArea) return;
+                    L.DomEvent.stopPropagation(e);
+                    openModalForEdit(data.id);
+                });
+
+                markerObjects.push(marker);
+            });
+        }
+
+        // --- 영역 선택 드래그 이벤트 ---
+        function enableAreaSelection() {
+            isSelectingArea = true;
+            map.dragging.disable();
+            map.getContainer().style.cursor = 'crosshair';
+            document.getElementById('selectGuide').style.display = 'block';
+        }
+
+        map.on('mousedown', function(e) {
+            if (!isSelectingArea) return;
+            isMouseDown = true;
+            startLatLng = e.latlng;
+            if (selectionBox) map.removeLayer(selectionBox);
+            selectionBox = L.rectangle([startLatLng, startLatLng], {color: "#E91E63", weight: 2, fillOpacity: 0.25}).addTo(map);
+        });
+
+        map.on('mousemove', function(e) {
+            if (!isSelectingArea || !isMouseDown || !startLatLng || !selectionBox) return;
+            selectionBox.setBounds(L.latLngBounds(startLatLng, e.latlng));
+        });
+
+        map.on('mouseup', function(e) {
+            if (!isSelectingArea || !isMouseDown || !startLatLng) return;
+            
+            isMouseDown = false;
+            selectedBounds = L.latLngBounds(startLatLng, e.latlng);
+
+            if (selectionBox) {
+                map.removeLayer(selectionBox);
+                selectionBox = null;
+            }
+            
+            map.dragging.enable();
+            map.getContainer().style.cursor = '';
+            isSelectingArea = false;
+            document.getElementById('selectGuide').style.display = 'none';
+            startLatLng = null;
+
+            if (selectedBounds.getNorthEast().distanceTo(selectedBounds.getSouthWest()) > 100) {
+                openPreviewModal(selectedBounds);
+            }
+        });
+
+        // --- 인쇄 미리보기 모달 및 동기화 ---
+        function openFullPrintPreview() {
+            selectedBounds = map.getBounds();
+            openPreviewModal(selectedBounds);
+        }
+
+        function openPreviewModal(bounds) {
+            document.getElementById('previewModalOverlay').style.display = 'flex';
+            
+            setTimeout(function() {
+                initPreviewMap(bounds);
+            }, 100);
+        }
+
+        function initPreviewMap(bounds) {
+            if (!previewMap) {
+                previewMap = L.map('previewMap', { zoomControl: true });
+                addBaseTiles(previewMap);
+            }
+
+            previewMap.invalidateSize();
+
+            previewMarkers.forEach(m => previewMap.removeLayer(m));
+            previewMarkers = [];
+
+            savedMarkers.forEach(function(data) {
+                var icon = createCustomIcon(data.color || pinColors[0]);
+                var m = L.marker([data.lat, data.lng], { icon: icon }).addTo(previewMap);
+                previewMarkers.push(m);
+            });
+
+            if (bounds) {
+                previewMap.fitBounds(bounds, { padding: [15, 15] });
+            }
+        }
+
+        function setPreviewAspect(orientation) {
+            var wrapper = document.getElementById('previewMapWrapper');
+            var btnL = document.getElementById('btnOrientLandscape');
+            var btnP = document.getElementById('btnOrientPortrait');
+
+            if (orientation === 'landscape') {
+                wrapper.style.height = '420px';
+                btnL.classList.add('active');
+                btnP.classList.remove('active');
+            } else {
+                wrapper.style.height = '580px';
+                btnP.classList.add('active');
+                btnL.classList.remove('active');
+            }
+
+            setTimeout(function() {
+                if (previewMap && selectedBounds) {
+                    previewMap.invalidateSize();
+                    previewMap.fitBounds(selectedBounds, { padding: [15, 15] });
+                }
+            }, 100);
+        }
+
+        function closePreviewModal() {
+            document.getElementById('previewModalOverlay').style.display = 'none';
+        }
+
+        // 실제 인쇄 실행 함수
+        function executePrint() {
+            var finalBounds = previewMap ? previewMap.getBounds() : (selectedBounds || map.getBounds());
+
+            var printSection = document.getElementById('printSection');
+            printSection.style.display = 'block';
+
+            if (!printMap) {
+                printMap = L.map('printMap', { zoomControl: false, attributionControl: false });
+                addBaseTiles(printMap, { attribution: false });
+            }
+
+            printMarkers.forEach(m => printMap.removeLayer(m));
+            printMarkers = [];
+
+            savedMarkers.forEach(function(data) {
+                var icon = createCustomIcon(data.color || pinColors[0]);
+                var m = L.marker([data.lat, data.lng], { icon: icon }).addTo(printMap);
+                printMarkers.push(m);
+            });
+
+            printMap.invalidateSize();
+            printMap.fitBounds(finalBounds, { padding: [0, 0] });
+
+            setTimeout(function() {
+                window.print();
+                setTimeout(function() {
+                    printSection.style.display = 'none';
+                    closePreviewModal();
+                }, 500);
+            }, 300);
+        }
+
+        // --- 마커 / 모달 기본 기능 ---
+        map.on('click', function(e) {
+            if (isSelectingArea) return;
+            currentLat = e.latlng.lat;
+            currentLng = e.latlng.lng;
+            openModalForNew();
+        });
+
+        function previewAndCompressImage(input) {
+            if (input.files && input.files[0]) {
+                var reader = new FileReader();
+                reader.onload = function(e) {
+                    var img = new Image();
+                    img.onload = function() {
+                        var canvas = document.createElement('canvas');
+                        var ctx = canvas.getContext('2d');
+                        var MAX_WIDTH = 500, MAX_HEIGHT = 500;
+                        var width = img.width, height = img.height;
+
+                        if (width > height) {
+                            if (width > MAX_WIDTH) { height *= MAX_WIDTH / width; width = MAX_WIDTH; }
+                        } else {
+                            if (height > MAX_HEIGHT) { width *= MAX_HEIGHT / height; height = MAX_HEIGHT; }
+                        }
+                        
+                        canvas.width = width; canvas.height = height;
+                        ctx.drawImage(img, 0, 0, width, height);
+                        currentImageData = canvas.toDataURL('image/jpeg', 0.7);
+                        
+                        var preview = document.getElementById('imgPreview');
+                        preview.src = currentImageData;
+                        preview.style.display = 'block';
+                    }
+                    img.src = e.target.result;
+                }
+                reader.readAsDataURL(input.files[0]);
+            }
+        }
+
+        function openModalForNew(defaultTitle) {
+            currentMarkerId = null;
+            document.getElementById('modalTitle').innerText = "📍 새 여행 기록 추가";
+            document.getElementById('inputTitle').value = defaultTitle || "";
+            document.getElementById('inputDate').value = new Date().toISOString().substring(0, 10);
+            document.getElementById('inputMemo').value = "";
+            document.getElementById('inputImage').value = "";
+            document.getElementById('imgPreview').style.display = 'none';
+            document.getElementById('btnDelete').style.display = 'none';
+            currentImageData = "";
+            document.getElementById('modalOverlay').style.display = 'flex';
+        }
+
+        function openModalForEdit(id) {
+            var data = findEntry(id);
+            if (!data) return;
+            currentMarkerId = id;
+            document.getElementById('modalTitle').innerText = "📖 " + (data.title || "여행 상세 기록");
+            document.getElementById('inputTitle').value = data.title || "";
+            document.getElementById('inputDate').value = data.date || "";
+            document.getElementById('inputMemo').value = data.memo || "";
+            document.getElementById('inputImage').value = "";
+            
+            var preview = document.getElementById('imgPreview');
+            var safeSrc = safeImageSrc(data.image);
+            if (safeSrc) {
+                currentImageData = safeSrc;
+                preview.src = safeSrc;
+                preview.style.display = 'block';
+            } else {
+                currentImageData = "";
+                preview.style.display = 'none';
+            }
+            
+            document.getElementById('btnDelete').style.display = 'block';
+            document.getElementById('modalOverlay').style.display = 'flex';
+        }
+
+        function closeModal() {
+            document.getElementById('modalOverlay').style.display = 'none';
+        }
+
+        function saveMarkerDetail() {
+            var title = document.getElementById('inputTitle').value;
+            var date = document.getElementById('inputDate').value;
+            var memo = document.getElementById('inputMemo').value;
+
+            if (!title) {
+                alert("제목/장소명을 입력해주세요!");
+                return;
+            }
+
+            var now = new Date().toISOString();
+            var backup = JSON.stringify(savedMarkers);
+
+            if (currentMarkerId !== null) {
+                var entry = findEntry(currentMarkerId);
+                if (!entry) { closeModal(); return; }
+                entry.title = title;
+                entry.date = date;
+                entry.memo = memo;
+                entry.image = currentImageData;
+                entry.updatedAt = now;
+            } else {
+                savedMarkers.push({
+                    id: makeId(),
+                    lat: currentLat,
+                    lng: currentLng,
+                    title: title,
+                    date: date,
+                    memo: memo,
+                    image: currentImageData,
+                    color: pinColors[savedMarkers.length % pinColors.length],
+                    createdAt: now,
+                    updatedAt: now
+                });
+            }
+
+            if (!persistEntries()) {
+                savedMarkers = JSON.parse(backup);   // 용량 초과 시 되돌린다
+                return;
+            }
+
+            renderAllMarkers();
+            closeModal();
+        }
+
+        function deleteCurrentMarker() {
+            if (currentMarkerId === null) return;
+            if (!confirm("이 핀과 여행 기록을 삭제하시겠습니까?")) return;
+
+            savedMarkers = savedMarkers.filter(function (e) { return e.id !== currentMarkerId; });
+            persistEntries();
+            renderAllMarkers();
+            closeModal();
+        }
+
+        function searchLocation() {
+            var query = document.getElementById('searchInput').value;
+            if (!query) {
+                alert("검색할 지역명을 입력해주세요!");
+                return;
+            }
+
+            var searchUrl = 'https://nominatim.openstreetmap.org/search?format=json&q=' + encodeURIComponent(query);
+
+            fetch(searchUrl)
+                .then(r => r.json())
+                .then(data => {
+                    if (data && data.length > 0) {
+                        currentLat = parseFloat(data[0].lat);
+                        currentLng = parseFloat(data[0].lon);
+                        map.setView([currentLat, currentLng], 12);
+
+                        setTimeout(function() {
+                            if (confirm("'" + query + "' 위치로 이동했습니다.\n이곳에 여행 기록을 남기시겠습니까?")) {
+                                openModalForNew(query);
+                            }
+                        }, 300);
+                    } else {
+                        alert("지역을 찾을 수 없습니다.");
+                    }
+                });
+        }
+
+        function clearMap() {
+            if (!savedMarkers.length) {
+                alert('지울 기록이 없습니다.');
+                return;
+            }
+
+            var count = savedMarkers.length;
+            if (!confirm('여행 기록 ' + count + '건을 모두 지웁니다.\n되돌릴 수 없습니다.\n\n계속할까요?')) return;
+
+            // 지우기 전에 백업 기회를 준다 — 이 앱에는 되돌리기가 없다.
+            if (confirm('지우기 전에 백업 파일을 내려받으시겠습니까?\n\n[확인] 백업하고 지우기\n[취소] 백업 없이 지우기')) {
+                if (!exportRecords()) return;
+            }
+
+            localStorage.removeItem(STORAGE_KEY);
+            location.reload();
+        }
+    </script>
+</body>
+</html>
